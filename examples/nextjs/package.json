@@ -3,23 +3,44 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "sync:skill": "cp ../../../docs/nativos-api-skill.md public/skill-template.md",
+    "predev": "pnpm sync:skill",
+    "prebuild": "pnpm sync:skill",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "types": "supabase gen types typescript --local > lib/database.types.ts"
+    "types": "supabase gen types typescript --local > lib/database.types.ts",
+    "embeddings:test": "tsx --env-file=.env.local scripts/seed-test-embeddings.ts",
+    "search:test": "tsx --env-file=.env.local scripts/test-search.ts",
+    "redteam": "tsx --env-file=.env.local scripts/red-team.ts",
+    "sync:nativos": "tsx --env-file=.env.local scripts/sync-nativos.ts",
+    "test:skill": "tsx --env-file=.env.local scripts/test-skill.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.96.0",
     "@supabase/ssr": "^0.5.2",
     "@supabase/supabase-js": "^2.45.0",
     "next": "^15.1.0",
+    "openai": "^6.38.0",
+    "pdf-parse": "^2.4.5",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.0",
     "@types/node": "^22.0.0",
+    "@types/pdf-parse": "^1.1.5",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "postcss": "^8.5.14",
+    "tailwindcss": "^4.3.0",
+    "tsx": "^4.22.2",
     "typescript": "^5.5.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": ["esbuild", "sharp"]
   }
 }

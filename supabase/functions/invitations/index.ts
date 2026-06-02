@@ -99,27 +99,64 @@ async function sendInviteEmail(params: {
     return;
   }
 
-  const from = `${Deno.env.get('INVITATION_FROM_NAME') ?? 'Equipe'} <${Deno.env.get('INVITATION_FROM_EMAIL') ?? 'noreply@example.com'}>`;
+  const fromName = Deno.env.get('INVITATION_FROM_NAME') ?? 'Manancial';
+  const fromEmail = Deno.env.get('INVITATION_FROM_EMAIL');
+  if (!fromEmail) {
+    console.warn('[invitations] INVITATION_FROM_EMAIL ausente — pulando envio.');
+    return;
+  }
+  const from = `${fromName} <${fromEmail}>`;
 
-  const html = `
-    <div style="font-family: -apple-system, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px;">
-      <h2 style="color: #111;">Você foi convidado para <strong>${escapeHtml(params.companyName)}</strong></h2>
-      <p style="color: #444; line-height: 1.5;">
-        <strong>${escapeHtml(params.inviterName)}</strong> convidou você para colaborar.
-        Clique no botão abaixo para aceitar o convite.
-      </p>
-      <p style="margin: 32px 0;">
-        <a href="${params.acceptUrl}"
-           style="background:#2563eb;color:#fff;padding:12px 24px;text-decoration:none;border-radius:6px;display:inline-block;">
-          Aceitar convite
-        </a>
-      </p>
-      <p style="color: #888; font-size: 13px;">
-        Se você não esperava este convite, pode ignorar este email.
-        O link expira em 7 dias.
-      </p>
-    </div>
-  `;
+  const html = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Manancial — você foi convidado</title>
+</head>
+<body style="margin:0;padding:0;background:#FAFAF7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1A1A1A;-webkit-font-smoothing:antialiased;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#FAFAF7;">
+  <tr>
+    <td align="center" style="padding:48px 24px;">
+      <table role="presentation" width="520" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;width:100%;">
+        <tr>
+          <td align="center" style="padding-bottom:40px;">
+            <p style="margin:0;font-size:11px;letter-spacing:0.4em;text-transform:uppercase;color:#6B6B6B;">· manancial ·</p>
+          </td>
+        </tr>
+        <tr>
+          <td style="background:#FFFFFF;border:1px solid #EBE9E2;border-radius:8px;padding:48px 40px;">
+            <h1 style="margin:0 0 24px 0;font-family:Georgia,'Times New Roman',serif;font-size:30px;font-weight:400;line-height:1.25;color:#1A1A1A;letter-spacing:-0.01em;">Você foi convidado</h1>
+            <p style="margin:0 0 12px 0;font-size:16px;line-height:1.6;color:#1A1A1A;">
+              <strong>${escapeHtml(params.inviterName)}</strong> convidou você para participar de
+              <strong>${escapeHtml(params.companyName)}</strong> no Manancial — um espaço de estudo guiado por um tutor.
+            </p>
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:32px 0;">
+              <tr>
+                <td align="center" style="background:#1E5A8E;border-radius:6px;">
+                  <a href="${params.acceptUrl}" style="display:inline-block;padding:14px 32px;color:#FFFFFF;text-decoration:none;font-size:14px;font-weight:500;letter-spacing:0.02em;">Aceitar convite</a>
+                </td>
+              </tr>
+            </table>
+            <p style="margin:0 0 8px 0;font-size:13px;line-height:1.6;color:#6B6B6B;">Se o botão não funcionar, copie e cole este endereço:</p>
+            <p style="margin:0;font-size:12px;line-height:1.5;color:#1E5A8E;word-break:break-all;">${params.acceptUrl}</p>
+            <hr style="border:none;border-top:1px solid #EBE9E2;margin:32px 0;">
+            <p style="margin:0;font-size:13px;line-height:1.6;color:#6B6B6B;">
+              Se você não esperava este convite, pode ignorar este email com tranquilidade. O link expira em 7 dias.
+            </p>
+          </td>
+        </tr>
+        <tr>
+          <td align="center" style="padding:32px 0 0 0;">
+            <p style="margin:0;font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:13px;color:#6B6B6B;">a fonte flui, a origem repousa</p>
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>`;
 
   const resp = await fetch('https://api.resend.com/emails', {
     method: 'POST',
@@ -160,21 +197,35 @@ async function createInvitation(req: Request): Promise<Response> {
   if (!body || !body.company_id || !body.email || !body.role) {
     return err('Parâmetros obrigatórios: company_id, email, role', 422);
   }
-  if (!['admin', 'member', 'viewer'].includes(body.role)) {
-    return err('Role inválido. Use admin, member ou viewer.', 422);
+  if (!['admin', 'professor', 'member', 'viewer'].includes(body.role)) {
+    return err('Role inválido. Use admin, professor, member ou viewer.', 422);
   }
 
   const supabase = userClient(req);
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return err('Não autenticado', 401);
 
-  // Confere se o caller é admin+ (a RLS já garantiria, mas validamos
-  // aqui para retornar erro amigável antes do INSERT)
-  const { data: hasRole } = await supabase.rpc('has_role_in', {
+  // Permissões alinhadas com as policies:
+  //   admin+ convida admin/professor/member/viewer
+  //   professor convida apenas member (aluno)
+  const { data: isAdmin } = await supabase.rpc('has_role_in', {
     _company_id: body.company_id,
     _required: 'admin',
   });
-  if (!hasRole) return err('Você precisa ser admin para convidar membros.', 403);
+  const { data: isProfessor } = await supabase.rpc('has_role_in', {
+    _company_id: body.company_id,
+    _required: 'professor',
+  });
+
+  if (!isAdmin && !isProfessor) {
+    return err('Você não tem permissão para convidar.', 403);
+  }
+  if (!isAdmin && body.role !== 'member') {
+    return err('Professores só podem convidar alunos (member).', 403);
+  }
+  if (body.role === 'owner') {
+    return err('Owner não pode ser convidado — só transferido entre owners.', 403);
+  }
 
   // Gera token + hash
   const { token, hash } = await generateToken();
@@ -219,8 +270,15 @@ async function createInvitation(req: Request): Promise<Response> {
     admin.from('profiles').select('full_name, email').eq('id', user.id).single(),
   ]);
 
-  const siteUrl = Deno.env.get('SITE_URL') ?? 'http://localhost:3000';
-  const acceptUrl = `${siteUrl}/invite/${token}`;
+  const siteUrl = (Deno.env.get('SITE_URL') ?? '').trim().replace(/\/$/, '');
+  if (!siteUrl || siteUrl.includes('localhost')) {
+    console.warn(
+      `[invitations] SITE_URL secret não configurado (got "${siteUrl}"). ` +
+        'Convites vão sair com URL incompleta. Configure via: ' +
+        'supabase secrets set SITE_URL=https://seudominio.com',
+    );
+  }
+  const acceptUrl = `${siteUrl || 'https://manancial.jonicarmo.tech'}/invite/${token}`;
 
   try {
     await sendInviteEmail({
